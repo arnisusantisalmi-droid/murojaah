@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Murojaah Suara 30 Juz</title>
+<style>
+:root{color-scheme:light;--bg:#eef4f1;--card:#fff;--ink:#10322b;--acc:#0f6b57;--on:#fff;--bad:#b3261e;--line:#c5d8d1}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0c1f1b;--card:#132e28;--ink:#e6f2ee;--acc:#6fd0b5;--on:#06201a;--bad:#ff9a90;--line:#2b4c44}}
+body{margin:0;padding:20px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:560px;margin:auto}
+select,button{font:inherit;padding:11px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+select{width:100%;margin-bottom:8px}
+.utama{background:var(--acc);color:var(--on);border:0}
+.tombol,#pilihan{display:flex;flex-wrap:wrap;gap:8px}
+#mushaf{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px 16px;margin:16px 0;min-height:130px;text-align:center;font:30px/2.1 "Amiri","Traditional Arabic",serif}
+#mushaf .x{color:var(--bad);text-decoration:underline}
+#info{min-height:48px;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Murojaah Suara</h1>
+<select id="surah" aria-label="Pilih surah"></select>
+<select id="nomor" aria-label="Mulai dari ayat"></select>
+<div id="mushaf" lang="ar"></div>
+<p id="info" aria-live="polite">Memuat Al-Qur'an…</p>
+<div id="pilihan"></div>
+<div class="tombol">
+<button id="mulai" class="utama">Mulai dari ayat ini</button>
+<button id="deteksi" class="utama">Deteksi otomatis</button>
+<button id="salah">Sebutkan yang salah</button>
+<button id="contoh">Dengarkan Misyari</button>
+<button id="lewati">Lewati ayat</button>
+<button id="stop">Berhenti</button>
+</div>
+<p><small>Gunakan Chrome dan internet. Beri jeda setelah tiap ayat. Koreksi hanya mencocokkan kata, belum menilai tajwid. Teks dan suara Misyari Rasyid Alafasy dari Al Quran Cloud.</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const norm=t=>t.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640\uFEFF]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").trim().split(/\s+/).filter(Boolean)
+ .map(w=>w==="الرحمان"?"الرحمن":w);
+let Q=[],A=[],i=0,aktif=false,cari=false,rec=null,jeda=null,rincian="",audio=null,sesi=0;
+const info=t=>$("info").textContent=t;
+const nama=x=>`${x.surah.englishName} ayat ${x.n} (juz ${x.juz})`;
+function pilih(k){i=k;const x=A[i];$("surah").value=x.surah.number;isiNomor();$("nomor").value=i;tutup()}
+function tutup(){const m=$("mushaf");m.dir="ltr";m.textContent=nama(A[i])}
+function buka(salah){const m=$("mushaf");m.dir="rtl";m.textContent="";A[i].teks.split(" ").forEach((w,k)=>{const e=document.createElement("span");e.textContent=w+" ";if(salah.has(k))e.className="x";m.append(e)})}
+function diam(){sesi++;clearTimeout(jeda);if(rec){rec.onresult=rec.onend=rec.onerror=null;rec.abort();rec=null}if(audio){audio.pause();audio=null}speechSynthesis.cancel()}
+function ucap(t,lanjut){diam();const n=sesi;info(t);const u=new SpeechSynthesisUtterance(t);u.lang="id-ID";let sudah=false;const f=()=>{if(!sudah&&n===sesi){sudah=true;lanjut&&lanjut()}};u.onend=u.onerror=f;speechSynthesis.speak(u);setTimeout(f,6000)}
+function dengar(){
+ diam();if(!aktif)return;
+ const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!R){info("Browser ini belum mendukung pengenalan suara. Buka dengan Chrome.");return}
+ const n=sesi;let teks="",gagal=false;
+ rec=new R();rec.lang="ar-SA";const hp=/Android/i.test(navigator.userAgent);rec.continuous=!hp;rec.interimResults=!hp;
+ rec.onresult=e=>{teks=[...e.results].map(r=>r[0].transcript).join(" ");clearTimeout(jeda);jeda=setTimeout(()=>rec&&rec.stop(),2500)};
+ rec.onerror=e=>{if(e.error!=="no-speech"){gagal=true;info("Mikrofon bermasalah ("+e.error+"). Izinkan mikrofon, lalu coba lagi.")}};
+ rec.onend=()=>{if(n!==sesi||gagal||!aktif)return;if(teks)cari?temukan(teks):nilai(teks);else setTimeout(()=>n===sesi&&dengar(),300)};
+ rec.start();info(cari?"Silakan baca satu ayat mana saja.":`Silakan baca ayat ${A[i].n}.`);
+}
+function lcs(t,u){const L=Array.from({length:t.length+1},()=>Array(u.length+1).fill(0));for(let a=t.length-1;a>=0;a--)for(let b=u.length-1;b>=0;b--)L[a][b]=t[a]===u[b]?L[a+1][b+1]+1:Math.max(L[a+1][b],L[a][b+1]);return L}
+function buangBasmalah(u){return u.length>4&&u.slice(0,4).join(" ")==="بسم الله الرحمن الرحيم"?u.slice(4):u}
+function temukan(teks){
+ const u=buangBasmalah(norm(teks)),set=new Set(u);
+ const hasil=A.map((x,k)=>({k,s:x.w.some(w=>set.has(w))?2*lcs(x.w,u)[0][0]/(x.w.length+u.length):0})).sort((p,q)=>q.s-p.s);
+ if(hasil[0].s<0.5){ucap("Belum ditemukan. Ulangi.",dengar);return}
+ const mirip=hasil.filter(h=>h.s>=hasil[0].s-0.05);
+ const jadi=k=>{$("pilihan").textContent="";cari=false;aktif=true;pilih(k);nilai(teks)};
+ if(mirip.length===1){jadi(mirip[0].k);return}
+ diam();info(`Ada ${mirip.length} ayat mirip. Pilih yang kamu maksud.`);
+ mirip.slice(0,5).forEach(h=>{const b=document.createElement("button");b.textContent=nama(A[h.k]);b.onclick=()=>jadi(h.k);$("pilihan").append(b)});
+}
+function nilai(teks){
+ let u=norm(teks);
+ if(u.join(" ").includes("اين الخطا")){sebut();return}
+ const t=A[i].w;
+ if(!(A[i].surah.number===1&&A[i].n===1))u=buangBasmalah(u);
+ const L=lcs(t,u),salah=new Set(t.map((_,k)=>k));
+ for(let a=0,b=0;a<t.length&&b<u.length;){if(t[a]===u[b]){salah.delete(a);a++;b++}else if(L[a+1][b]>=L[a][b+1])a++;else b++}
+ if(!salah.size&&u.length===t.length){rincian="";maju();return}
+ rincian=salah.size?"Kata yang belum tepat: "+[...salah].map(k=>"ke "+(k+1)).join(", ")+". Lihat yang bergaris bawah.":"Ada kata tambahan atau terulang.";
+ buka(salah);ucap("Ulangi.",dengar);
+}
+function maju(){
+ if(i+1<A.length&&A[i+1].surah===A[i].surah){pilih(i+1);ucap("Benar. Lanjut.",dengar)}
+ else{tutup();aktif=false;ucap("Benar. Surah selesai. Alhamdulillah.")}
+}
+function sebut(){if(rincian)ucap(rincian,dengar);else info("Belum ada kesalahan.")}
+function isiNomor(){const s=$("nomor");s.textContent="";A.forEach((x,k)=>{if(x.surah.number===+$("surah").value)s.add(new Option(`Ayat ${x.n} (juz ${x.juz})`,k))})}
+function henti(){diam();aktif=false;cari=false;rincian="";$("pilihan").textContent=""}
+$("surah").onchange=()=>{henti();isiNomor();pilih(+$("nomor").value)};
+$("nomor").onchange=()=>{henti();pilih(+$("nomor").value)};
+$("mulai").onclick=()=>{henti();aktif=true;tutup();dengar()};
+$("deteksi").onclick=()=>{henti();aktif=true;cari=true;$("mushaf").textContent="…";dengar()};
+$("salah").onclick=sebut;
+$("lewati").onclick=()=>{const jalan=aktif;henti();if(i+1<A.length)pilih(i+1);aktif=jalan;if(jalan)dengar()};
+$("stop").onclick=()=>{henti();tutup();info("Berhenti.")};
+$("contoh").onclick=()=>{diam();const n=sesi;cari=false;buka(new Set);audio=new Audio(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${A[i].id}.mp3`);
+ audio.onended=()=>{if(n===sesi){tutup();aktif?dengar():info("Tekan Mulai untuk menirukan.")}};
+ audio.onerror=()=>info("Audio gagal dimuat. Periksa internet.");
+ audio.play().catch(()=>info("Audio tidak bisa diputar."));info("Memutar contoh…")};
+const tombol=document.querySelectorAll("button,select");tombol.forEach(b=>b.disabled=true);
+fetch("https://api.alquran.cloud/v1/quran/quran-simple").then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
+ Q=d.data.surahs;
+ Q.forEach(s=>{$("surah").add(new Option(`${s.number}. ${s.englishName}`,s.number));
+  s.ayahs.forEach(y=>{let p=y.text.replace(/\uFEFF/g,"").trim().split(/\s+/);if(y.numberInSurah===1&&s.number!==1&&s.number!==9)p=p.slice(4);const teks=p.join(" ");A.push({surah:s,n:y.numberInSurah,id:y.number,juz:y.juz,teks,w:norm(teks)})})});
+ tombol.forEach(b=>b.disabled=false);isiNomor();pilih(0);info("Pilih ayat, atau tekan Deteksi otomatis.");
+}).catch(()=>info("Gagal memuat Al-Qur'an. Periksa internet, lalu muat ulang."));
+</script>
+</body>
+</html>
